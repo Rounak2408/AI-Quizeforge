@@ -1,36 +1,105 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# QuizForge AI
 
-## Getting Started
+Production-style **Next.js 14 (App Router)** app: upload PDFs, extract text (**pdf-parse** + optional **OCR.Space**), generate quizzes via **Groq** or **OpenRouter** (OpenAI-compatible APIs), take quizzes, and review results. UI uses **Tailwind CSS v4**, **shadcn/ui**, and **Framer Motion**.
 
-First, run the development server:
+## Stack
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+| Layer | Choice |
+|--------|--------|
+| Framework | Next.js 14, React 18, TypeScript |
+| Styling | Tailwind CSS v4, shadcn/ui (Base UI), Framer Motion, Lucide |
+| PDF | `pdf-parse` (v2 / `PDFParse`) + OCR.Space fallback |
+| LLM | **Groq** or **OpenRouter** (`openai` SDK + custom `baseURL`) |
+| Validation | Zod |
+
+## Modular layout
+
+```
+src/
+├── app/                    # App Router routes + API
+│   ├── api/extract         # PDF → text (+ OCR fallback)
+│   ├── api/generate-quiz, summary, flashcards
+│   ├── (marketing)/        # Landing, auth UI
+│   └── (app)/              # Dashboard, quiz, results (dynamic)
+├── components/             # Feature + UI components
+├── hooks/
+├── lib/
+│   ├── ai/                 # llm.ts, prompts, quiz-schema
+│   ├── ocr/ocr-space.ts    # OCR.Space client
+│   ├── pdf/extract-pdf-text.ts
+│   └── client/             # Browser storage, upload, quotas
+├── types/
+└── utils/
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Environment (`.env.local`)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Copy `.env.example` → `.env.local`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+**LLM — set at least one:**
 
-## Learn More
+| Variable | Notes |
+|----------|--------|
+| `GROQ_API_KEY` | [console.groq.com](https://console.groq.com/keys) — fast free tier |
+| `OPENROUTER_API_KEY` | [openrouter.ai](https://openrouter.ai/keys) — many free models |
 
-To learn more about Next.js, take a look at the following resources:
+Optional: `AI_PROVIDER=groq` or `openrouter` to force. If both keys exist, **Groq is used first**.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Optional models:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- `GROQ_MODEL` — default `llama-3.3-70b-versatile` (JSON mode)
+- `OPENROUTER_MODEL` — default `meta-llama/llama-3.1-8b-instruct:free`
 
-## Deploy on Vercel
+OpenRouter headers (recommended):
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- `OPENROUTER_HTTP_REFERER`
+- `OPENROUTER_APP_TITLE`
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+**OCR (optional, scanned PDFs):**
+
+- `OCR_SPACE_API_KEY` — [OCR.Space free key](https://ocr.space/ocrapi/freekey)  
+  When pdf-parse returns fewer than **~280 characters**, the server calls OCR.Space if this key is set.
+
+## Commands
+
+```bash
+cd quizforge-ai
+npm install
+npm run dev          # http://localhost:3000
+npm run typecheck    # tsc --noEmit (run in CI)
+npm run build
+npm start
+```
+
+If `next build` runs out of memory, try:
+
+```bash
+set NODE_OPTIONS=--max-old-space-size=8192
+npm run build
+```
+
+(Use `export` on macOS/Linux.)
+
+## API overview
+
+| Route | Role |
+|-------|------|
+| `POST /api/extract` | `multipart/form-data` field `file` → `{ text, filename, charCount, pages, extractionSource }` |
+| `POST /api/generate-quiz` | JSON body with `text`, `numQuestions`, `difficulty`, `questionType`, optional `topicFocus` |
+| `POST /api/summary` | `{ text }` |
+| `POST /api/flashcards` | `{ text, count? }` |
+
+## Features
+
+- Drag-and-drop PDF upload with progress
+- Text extraction + OCR fallback badge in UI when `extractionSource === "ocr-space"`
+- Quiz generation, study/exam mode, timer, question palette
+- Results: score, review, explanations, retry wrong, JSON download
+- Local-first quiz history + optional daily AI use counter (see `lib/client/daily-ai-quota.ts`)
+
+## Notes
+
+- **Free tiers** still have rate limits; errors surface in toasts via `userFacingApiError`.
+- Some OpenRouter free models may not support `response_format: json_object` — switch model or use Groq.
+- OCR.Space free tier has file size limits (~1 MB); see their docs.
+- Use **Next.js 14.2.18+** patched release if your security scanner flags older 14.2.x.
